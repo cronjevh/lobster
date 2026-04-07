@@ -82,6 +82,76 @@ test('workflow file runs with approval and resume', async () => {
   assert.deepEqual(resumeStateFiles, []);
 });
 
+test('workflow conditions can branch on json output fields', async () => {
+  const workflow = {
+    steps: [
+      {
+        id: 'gate',
+        command: "node -e \"process.stdout.write(JSON.stringify({act:true}))\"",
+      },
+      {
+        id: 'dispatch',
+        command: "node -e \"process.stdout.write(JSON.stringify({dispatched:true}))\"",
+        condition: '$gate.json.act',
+      },
+    ],
+  };
+
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'lobster-workflow-condition-'));
+  const stateDir = path.join(tmpDir, 'state');
+  const filePath = path.join(tmpDir, 'workflow.lobster');
+  await fsp.writeFile(filePath, JSON.stringify(workflow, null, 2), 'utf8');
+
+  const result = await runWorkflowFile({
+    filePath,
+    ctx: {
+      stdin: process.stdin,
+      stdout: process.stdout,
+      stderr: process.stderr,
+      env: { ...process.env, LOBSTER_STATE_DIR: stateDir },
+      mode: 'tool',
+    },
+  });
+
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.output, [{ dispatched: true }]);
+});
+
+test('workflow conditions can skip when json output fields are false', async () => {
+  const workflow = {
+    steps: [
+      {
+        id: 'gate',
+        command: "node -e \"process.stdout.write(JSON.stringify({act:false}))\"",
+      },
+      {
+        id: 'dispatch',
+        command: "node -e \"process.stdout.write(JSON.stringify({dispatched:true}))\"",
+        condition: '$gate.json.act',
+      },
+    ],
+  };
+
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'lobster-workflow-skip-'));
+  const stateDir = path.join(tmpDir, 'state');
+  const filePath = path.join(tmpDir, 'workflow.lobster');
+  await fsp.writeFile(filePath, JSON.stringify(workflow, null, 2), 'utf8');
+
+  const result = await runWorkflowFile({
+    filePath,
+    ctx: {
+      stdin: process.stdin,
+      stdout: process.stdout,
+      stderr: process.stderr,
+      env: { ...process.env, LOBSTER_STATE_DIR: stateDir },
+      mode: 'tool',
+    },
+  });
+
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.output, [{ act: false }]);
+});
+
 test('workflow resume cancellation cleans up resume state', async () => {
   const workflow = {
     steps: [

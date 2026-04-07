@@ -812,7 +812,46 @@ function evaluateCondition(
   const trimmed = condition.trim();
   if (trimmed === 'true') return true;
   if (trimmed === 'false') return false;
-  return evaluateConditionExpression(trimmed, results);
+
+  const match = trimmed.match(/^\$([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)$/);
+  if (!match) throw new Error(`Unsupported condition: ${condition}`);
+
+  const step = results[match[1]];
+  if (!step) return false;
+
+  const value = resolveConditionValue(step, match[2].split('.'));
+  return Boolean(value);
+}
+
+function resolveConditionValue(value: unknown, path: string[]): unknown {
+  if (!path.length) return value;
+
+  const [head, ...rest] = path;
+  if (head === 'approved') {
+    return resolveConditionValue((value as WorkflowStepResult | undefined)?.approved, rest);
+  }
+  if (head === 'skipped') {
+    return resolveConditionValue((value as WorkflowStepResult | undefined)?.skipped, rest);
+  }
+  if (head === 'stdout') {
+    return resolveConditionValue((value as WorkflowStepResult | undefined)?.stdout, rest);
+  }
+  if (head === 'json') {
+    return resolveConditionValue((value as WorkflowStepResult | undefined)?.json, rest);
+  }
+
+  if (value === null || value === undefined) return undefined;
+  if (Array.isArray(value)) {
+    const index = Number(head);
+    if (!Number.isInteger(index) || index < 0 || index >= value.length) return undefined;
+    return resolveConditionValue(value[index], rest);
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (!(head in record)) return undefined;
+    return resolveConditionValue(record[head], rest);
+  }
+  return undefined;
 }
 
 function isApprovalStep(approval: WorkflowStep['approval']) {
